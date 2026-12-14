@@ -179,7 +179,7 @@ func (e *Engine) step(ctx context.Context, r *store.Run) error {
 	case StFix:
 		return e.fix(ctx, r)
 	case StReview:
-		return e.review(ctx, r)
+		return e.Review(ctx, r)
 	case StRoute:
 		return e.route(r)
 	case StGate:
@@ -465,7 +465,8 @@ func ReviewKeys(ws []config.Worker) []string {
 	return keys
 }
 
-func (e *Engine) review(ctx context.Context, r *store.Run) error {
+// Review runs Quality Control without saving the run or making a gate decision.
+func (e *Engine) Review(ctx context.Context, r *store.Run) error {
 	diff, err := gitx.Diff(r.Worktree, r.BaseSHA, "HEAD")
 	if err != nil {
 		return err
@@ -476,6 +477,10 @@ func (e *Engine) review(ctx context.Context, r *store.Run) error {
 	}
 	if len(diff) > maxDiff {
 		diff = diff[:maxDiff] + "\n… diff truncated …"
+	}
+	d := PromptData{Diff: diff}
+	if r.Spec == nil {
+		d.Spec = fmt.Sprintf("PR #%d: %s\n\n%s", r.PR, r.Title, r.Body)
 	}
 	rc := e.Cfg.Stations.Review
 	keys := ReviewKeys(rc.Workers)
@@ -495,7 +500,7 @@ func (e *Engine) review(ctx context.Context, r *store.Run) error {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			hashes[i], errs[i] = e.invoke(ctx, r, StReview, "review."+keys[i], rc.Workers[i], rc.Prompt, PromptData{Diff: diff}, false, schema.Review, &reviews[i])
+			hashes[i], errs[i] = e.invoke(ctx, r, StReview, "review."+keys[i], rc.Workers[i], rc.Prompt, d, false, schema.Review, &reviews[i])
 		}(i)
 	}
 	wg.Wait()
@@ -576,7 +581,7 @@ func (e *Engine) Decide(r *store.Run, ship bool, notes, reason string) error {
 	}
 	r.GateRounds++
 	if notes != "" && r.PR != 0 {
-		_ = e.GH.Comment(r.PR, fmt.Sprintf("🎫 **Gate: %s**\n\n%s", verdict, notes))
+		_ = e.GH.Comment(strconv.Itoa(r.PR), fmt.Sprintf("🎫 **Gate: %s**\n\n%s", verdict, notes))
 	}
 	r.Status, r.Station = store.Running, StMerge
 	if !ship {

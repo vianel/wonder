@@ -15,6 +15,10 @@ Fields you can use:
 | `{{.Reason}}`, `{{.Input}}` | fix (why it's there; CI logs or the gate's notes) |
 | `{{.Review}}`, `{{.GateNotes}}` | the miss judge |
 
+For `wonder review`, `.Issue` holds the PR number, title and body, and `.Spec`
+contains the PR title and body in place of a generated spec. No template fields
+change; an empty PR body renders as empty text.
+
 Referencing a field that doesn't exist is an error.
 
 To try a new review prompt, copy `review.md`, edit the copy, then run

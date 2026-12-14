@@ -401,6 +401,7 @@ cap's worth to that run's saved allowance. See [Cost](docs/config.md#cost).
 | `wonder init` | writes `wonder.toml` and prompts, updates `.gitignore` (`--commit-verdicts` keeps the log in git) |
 | `wonder run <issue>...` | runs issues through the factory (`--yes` takes the suggested answers to the spec's questions) |
 | `wonder watch` | picks up new open issues labelled `wonder` (`--label wonder`, `--interval 5m`); questions and gates wait for you |
+| `wonder review <pr> [--comment]` | sends any open PR (number or URL) to Quality Control |
 | `wonder pick` | choose open issues from a list |
 | `wonder gate [issue]` | answer runs waiting for you |
 | `wonder resume <issue>...` | continue after a stop, a usage limit or a block |
@@ -409,6 +410,12 @@ cap's worth to that run's saved allowance. See [Cost](docs/config.md#cost).
 | `wonder replay` | test a candidate review prompt or router rules on history |
 | `wonder promote` | switch to a candidate prompt that passed replay |
 | `wonder harvest` | record merges and reverts from GitHub |
+
+Already cooked a batch yourself? `wonder review 42` lets every configured taster
+review an open PR, using its title and body as the recipe. It prints verdicts,
+numbered findings and cost, then sweeps up its temporary worktree. Add `--comment`
+to post one summary on the PR; otherwise GitHub stays untouched. No golden-ticket
+decision or run history is recorded.
 
 ## 📜 The recipe book
 
