@@ -185,7 +185,15 @@ func (e *Engine) invoke(ctx context.Context, r *store.Run, station, key string, 
 		return "", fmt.Errorf("%s: %w", promptPath, err)
 	}
 	name := fmt.Sprintf("f%d-%s", r.Issue, strings.ReplaceAll(key, ".", "-"))
-	raw, used, err := e.Inv.Invoke(ctx, name, w, prompt, r.Worktree, write, schemaName)
+	dir := r.Worktree
+	if schemaName == schema.Review {
+		dir, err = gitx.WorktreeAddTemp(e.Root, e.Inv.TmpDir, name+"-worktree-", r.HeadSHA)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, gitx.WorktreeRemove(e.Root, dir)) }()
+	}
+	raw, used, err := e.Inv.Invoke(ctx, name, w, prompt, dir, write, schemaName)
 	e.usageMu.Lock()
 	if r.Usage == nil {
 		r.Usage = map[string]store.Usage{}
@@ -437,11 +445,11 @@ func ReviewKeys(ws []config.Worker) []string {
 }
 
 func (e *Engine) review(ctx context.Context, r *store.Run) error {
-	diff, err := gitx.Diff(r.Worktree, r.BaseSHA, "HEAD")
+	diff, err := gitx.Diff(r.Worktree, r.BaseSHA, r.HeadSHA)
 	if err != nil {
 		return err
 	}
-	stats, err := gitx.DiffStats(r.Worktree, r.BaseSHA, "HEAD")
+	stats, err := gitx.DiffStats(r.Worktree, r.BaseSHA, r.HeadSHA)
 	if err != nil {
 		return err
 	}
@@ -460,7 +468,7 @@ func (e *Engine) review(ctx context.Context, r *store.Run) error {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			hashes[i], errs[i] = e.invoke(ctx, r, StReview, "review."+keys[i], rc.Workers[i], rc.Prompt, PromptData{Diff: diff}, false, schema.Review, &reviews[i])
+			hashes[i], errs[i] = e.invoke(ctx, r, StReview, "review."+keys[i], rc.Workers[i], rc.Prompt, PromptData{Diff: diff, BaseSHA: r.BaseSHA}, false, schema.Review, &reviews[i])
 		}(i)
 	}
 	wg.Wait()

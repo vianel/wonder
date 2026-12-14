@@ -68,6 +68,12 @@ batch you've already judged before it goes on the line.
 JSON. wonder itself does every commit, push, PR, comment and merge, so a
 confused worker can't push, merge or delete anything.
 
+Each Quality Control taster gets a fresh worktree at the PR head, runs relevant
+tests, and reports what it ran. Claude and Copilot's file-edit tools stay off;
+Codex gets a workspace-write sandbox in its worktree. wonder sweeps up each
+taster's worktree even if the tasting fails.
+Copilot can run tests too, but its existing ban on all git commands stays put.
+
 ---
 
 ## 🎟️ Getting in
@@ -311,7 +317,8 @@ babysit: 0.4 CI fixes per run on average, max 2
 ```
 
 Got a new review recipe? Taste-test it against every past batch. wonder checks
-out each PR at the exact commit the reviewers saw, runs the current and the new
+out each PR at the exact commit the reviewers saw, gives every taster and repeat
+its own throwaway worktree just like live review, runs the current and the new
 prompt 3 times each, and scores them. A judge model reads your gate notes to
 decide whether a reviewer missed what you caught:
 

@@ -12,6 +12,7 @@ Fields you can use:
 | `{{.Issue.Number}}`, `{{.Issue.Title}}`, `{{.Issue.Body}}` | all (Body is empty during replay) |
 | `{{.Spec}}` | build, fix, review (the spec as JSON) |
 | `{{.Diff}}` | review (`git diff base..head`, truncated at 200 KB) |
+| `{{.BaseSHA}}` | review (base commit, for `git show <base>:<path>`) |
 | `{{.Reason}}`, `{{.Input}}` | fix (why it's there; CI logs or the gate's notes) |
 | `{{.Review}}`, `{{.GateNotes}}` | the miss judge |
 

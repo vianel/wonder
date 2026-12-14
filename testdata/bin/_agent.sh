@@ -9,6 +9,7 @@
 #   FAKE_BUILD_HOOK      shell command run during the first build
 #   FAKE_SPEC_QUESTIONS=1 the spec asks one question (suggested: spaces)
 #   FAKE_EXPECT_IN_BUILD build fails unless its prompt contains this text
+#   FAKE_REVIEW_HOOK     shell command run in each review worktree
 prompt=$(cat)
 state="${FAKE_STATE:-/tmp}"
 echo "$WORKER" >> "$state/agent_calls.log"
@@ -34,6 +35,9 @@ case "$prompt" in
     [ "$n" = 1 ] && [ -n "${FAKE_BUILD_HOOK:-}" ] && (cd / && bash -c "$FAKE_BUILD_HOOK")
     agent_reply "{\"status\":\"${FAKE_BUILD_STATUS:-done}\",\"summary\":\"edit $n\",\"files_changed\":[\"greet.txt\"],\"notes\":\"needs a decision\"}" ;;
   *"You are a code reviewer"*)
+    if [ -n "${FAKE_REVIEW_HOOK:-}" ]; then
+      bash -c "$FAKE_REVIEW_HOOK" || exit $?
+    fi
     v_var="FAKE_REVIEW_$(echo "$WORKER" | tr a-z A-Z)"
     v="${!v_var:-approve}"
     # Replay candidates: one flags everything, one flags only diffs containing "bad".

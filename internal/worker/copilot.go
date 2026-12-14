@@ -20,7 +20,10 @@ func (Copilot) Command(req Request, tmp string) []string {
 		"--deny-tool", "shell(git:*)", "--deny-tool", "shell(gh:*)",
 		"--usage-output-file", filepath.Join(tmp, "usage.json")}
 	if !req.Write {
-		argv = append(argv, "--deny-tool", "write", "--deny-tool", "shell")
+		argv = append(argv, "--deny-tool", "write")
+		if !req.Run {
+			argv = append(argv, "--deny-tool", "shell")
+		}
 	}
 	if req.Model != "" {
 		argv = append(argv, "--model", req.Model)

@@ -16,7 +16,7 @@ func (Codex) Name() string { return "codex" }
 
 func (Codex) Command(req Request, tmp string) []string {
 	sandbox := "read-only"
-	if req.Write {
+	if req.Write || req.Run {
 		sandbox = "workspace-write"
 	}
 	// --json puts events (with token usage) on stdout; the final message

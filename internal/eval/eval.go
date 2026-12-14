@@ -162,36 +162,33 @@ func (e *Eval) replayOne(ctx context.Context, v store.Verdict, cur, cand, judge 
 		row.Skipped = "head_sha not found locally or on origin"
 		return row, nil
 	}
-	wt := filepath.Join(e.Store.Dir, "replay", fmt.Sprintf("%d-%s", v.Issue, short(v.HeadSHA)))
-	_ = gitx.WorktreeRemove(e.Root, wt)
-	if err := gitx.WorktreeAddDetached(e.Root, wt, v.HeadSHA); err != nil {
-		return row, err
-	}
-	defer func() { _ = gitx.WorktreeRemove(e.Root, wt) }()
-	diff, err := gitx.Diff(wt, v.BaseSHA, v.HeadSHA)
+	diff, err := gitx.Diff(e.Root, v.BaseSHA, v.HeadSHA)
 	if err != nil {
 		return row, err
 	}
 	specJSON, _ := json.MarshalIndent(v.Spec, "", "  ")
-	data := pipeline.PromptData{Issue: gh.Issue{Number: v.Issue, Title: v.Title}, Spec: string(specJSON), Diff: diff}
+	data := pipeline.PromptData{Issue: gh.Issue{Number: v.Issue, Title: v.Title}, Spec: string(specJSON), Diff: diff, BaseSHA: v.BaseSHA}
 
 	ws := e.Cfg.Stations.Review.Workers
 	keys := pipeline.ReviewKeys(ws)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var errs []error
+	prompts := make([]string, 2)
 	for pi, tpl := range []string{cur, cand} {
-		prompt, err := pipeline.Render(tpl, data)
+		prompts[pi], err = pipeline.Render(tpl, data)
 		if err != nil {
 			return row, err
 		}
+	}
+	for pi, prompt := range prompts {
 		for wi := range ws {
 			for i := 0; i < n; i++ {
 				wg.Add(1)
 				go func(pi, wi, i int, prompt string) {
 					defer wg.Done()
 					name := fmt.Sprintf("r%d-%s-%s%d", v.Issue, keys[wi], []string{"cur", "cand"}[pi], i+1)
-					s, err := e.scoreOnce(ctx, name, ws[wi], prompt, wt, gate, notes, judge)
+					s, err := e.scoreOnce(ctx, name, ws[wi], prompt, v.HeadSHA, gate, notes, judge)
 					mu.Lock()
 					defer mu.Unlock()
 					if err != nil {
@@ -214,7 +211,12 @@ func (e *Eval) replayOne(ctx context.Context, v store.Verdict, cur, cand, judge 
 // scoreOnce runs one review and scores it against the gate. A reviewer that
 // approved a change the gate rejected missed it by definition; one that asked
 // for changes is checked by the judge against the gate's notes.
-func (e *Eval) scoreOnce(ctx context.Context, name string, w config.Worker, prompt, dir, gate, notes, judge string) (Score, error) {
+func (e *Eval) scoreOnce(ctx context.Context, name string, w config.Worker, prompt, head, gate, notes, judge string) (s Score, err error) {
+	dir, err := gitx.WorktreeAddTemp(e.Root, e.Inv.TmpDir, name+"-worktree-", head)
+	if err != nil {
+		return Score{}, err
+	}
+	defer func() { err = errors.Join(err, gitx.WorktreeRemove(e.Root, dir)) }()
 	raw, used, err := e.Inv.Invoke(ctx, name, w, prompt, dir, false, schema.Review)
 	e.spend(w.Worker, used)
 	if err != nil {
@@ -224,7 +226,7 @@ func (e *Eval) scoreOnce(ctx context.Context, name string, w config.Worker, prom
 	if err := json.Unmarshal(raw, &rv); err != nil {
 		return Score{}, err
 	}
-	s := Score{Runs: 1}
+	s = Score{Runs: 1}
 	switch {
 	case gate == "ship" && rv.Verdict == "changes":
 		s.FalseAlarms = 1
@@ -264,13 +266,6 @@ func (e *Eval) haveCommit(v store.Verdict) bool {
 	// Merged branches get deleted; GitHub keeps the PR head ref.
 	_, _ = gitx.Run(e.Root, "fetch", "-q", "origin", fmt.Sprintf("refs/pull/%d/head", v.PR))
 	return has()
-}
-
-func short(s string) string {
-	if len(s) > 8 {
-		return s[:8]
-	}
-	return s
 }
 
 func (e *Eval) printReplay(r *Result) {

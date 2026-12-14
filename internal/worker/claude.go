@@ -24,7 +24,11 @@ func (Claude) Command(req Request, _ string) []string {
 			"--allowedTools", "Read,Grep,Glob,LS,Edit,MultiEdit,Write,Bash",
 			"--disallowedTools", claudeDenied)
 	} else {
-		argv = append(argv, "--allowedTools", "Read,Grep,Glob,LS,Bash(git diff:*),Bash(git log:*),Bash(git show:*)",
+		allowed := "Read,Grep,Glob,LS,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+		if req.Run {
+			allowed = "Read,Grep,Glob,LS,Bash"
+		}
+		argv = append(argv, "--allowedTools", allowed,
 			"--disallowedTools", "Edit,MultiEdit,Write,NotebookEdit,"+claudeDenied)
 	}
 	return append(argv, req.Args...)

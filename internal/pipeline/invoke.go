@@ -26,6 +26,7 @@ type PromptData struct {
 	Issue     gh.Issue
 	Spec      string // JSON
 	Diff      string
+	BaseSHA   string // review only
 	Reason    string
 	Input     string
 	Review    string // JSON, judge only
@@ -100,7 +101,7 @@ func (iv Invoker) Invoke(ctx context.Context, name string, w config.Worker, prom
 		if err != nil {
 			return nil, used, err
 		}
-		req := worker.Request{Prompt: prompt, Model: w.Model, Dir: dir, Write: write, Args: w.Args}
+		req := worker.Request{Prompt: prompt, Model: w.Model, Dir: dir, Write: write, Run: schemaName == schema.Review, Args: w.Args}
 		start := time.Now()
 		res, err := iv.Runner.Run(ctx, runner.Job{Name: name, Argv: wk.Command(req, tmp), Dir: dir, Stdin: prompt, Tmp: tmp})
 		if err != nil {

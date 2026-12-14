@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/vianel/wonder/internal/config"
 	"github.com/vianel/wonder/internal/gh"
+	"github.com/vianel/wonder/internal/gitx"
 	"github.com/vianel/wonder/internal/runner"
 	"github.com/vianel/wonder/internal/store"
 )
@@ -33,7 +35,7 @@ func setup(t *testing.T) (*Engine, env) {
 	e := env{t: t, root: t.TempDir(), ghDir: t.TempDir(), state: t.TempDir()}
 	t.Setenv("FAKE_GH_DIR", e.ghDir)
 	t.Setenv("FAKE_STATE", e.state)
-	for _, k := range []string{"FAKE_CI", "FAKE_REVIEW_CODEX", "FAKE_REVIEW_CLAUDE", "FAKE_INVALID_ONCE", "FAKE_RATE_LIMIT", "FAKE_BUILD_STATUS", "FAKE_MERGEABLE", "FAKE_BUILD_HOOK", "FAKE_SPEC_QUESTIONS", "FAKE_EXPECT_IN_BUILD"} {
+	for _, k := range []string{"FAKE_CI", "FAKE_REVIEW_CODEX", "FAKE_REVIEW_CLAUDE", "FAKE_INVALID_ONCE", "FAKE_RATE_LIMIT", "FAKE_BUILD_STATUS", "FAKE_MERGEABLE", "FAKE_BUILD_HOOK", "FAKE_SPEC_QUESTIONS", "FAKE_EXPECT_IN_BUILD", "FAKE_REVIEW_HOOK"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("GIT_AUTHOR_NAME", "t")
@@ -207,6 +209,98 @@ func TestParallelIssuesGetOwnWorktrees(t *testing.T) {
 			t.Fatalf("run: %+v", r)
 		}
 		seen[r.Worktree] = true
+	}
+}
+
+func TestReviewersGetOwnWorktreesAtHead(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fail=%v", fail), func(t *testing.T) {
+			en, e := setup(t)
+			en.Cfg.Stations.Review.Workers = append(en.Cfg.Stations.Review.Workers, config.Worker{Worker: "claude"})
+			r, err := en.Open(1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := en.advance(context.Background(), r, func(r *store.Run) bool { return r.Station == StReview }); err != nil || r.Station != StReview {
+				t.Fatalf("before review: %+v %v", r, err)
+			}
+			// Neither a moved branch nor local build artifacts belong in review.
+			_ = os.WriteFile(filepath.Join(r.Worktree, "greet.txt"), []byte("later\n"), 0o644)
+			e.git(r.Worktree, "commit", "-qam", "later")
+			_ = os.WriteFile(filepath.Join(r.Worktree, "build-only"), []byte("local"), 0o644)
+			hook := `set -e
+printf '%s\t%s\n' "$PWD" "$(git rev-parse HEAD)" >> "$FAKE_STATE/review_worktrees.log"
+test "$(cat greet.txt)" = 'edit 1'
+test ! -e build-only
+test ! -e review-artifact
+echo generated > review-artifact
+echo dirty > greet.txt
+`
+			if fail {
+				hook += "echo 'review failed on purpose' >&2; exit 7\n"
+			}
+			t.Setenv("FAKE_REVIEW_HOOK", hook)
+			err = en.review(context.Background(), r)
+			if fail {
+				if err == nil || !strings.Contains(err.Error(), "review failed on purpose") {
+					t.Fatalf("want reviewer failure: %v", err)
+				}
+			} else if err != nil || len(r.Reviews) != 3 {
+				t.Fatalf("reviews: %+v %v", r.Reviews, err)
+			}
+			log, err := os.ReadFile(filepath.Join(e.state, "review_worktrees.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen := map[string]bool{}
+			for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+				fields := strings.Split(line, "\t")
+				if len(fields) != 2 || fields[1] != r.HeadSHA || seen[fields[0]] || filepath.Dir(fields[0]) != en.Inv.TmpDir {
+					t.Fatalf("review worktrees:\n%s", log)
+				}
+				seen[fields[0]] = true
+				if _, err := os.Stat(fields[0]); !os.IsNotExist(err) {
+					t.Fatalf("worktree was not removed: %s: %v", fields[0], err)
+				}
+			}
+			if len(seen) != 3 {
+				t.Fatalf("want 3 distinct review worktrees:\n%s", log)
+			}
+			if trees, err := gitx.Run(en.Root, "worktree", "list", "--porcelain"); err != nil || strings.Count(trees, "worktree ") != 2 {
+				t.Fatalf("review worktrees still registered: %s %v", trees, err)
+			}
+			if content, _ := os.ReadFile(filepath.Join(r.Worktree, "greet.txt")); string(content) != "later\n" {
+				t.Fatalf("review changed the build worktree: %s", content)
+			}
+		})
+	}
+}
+
+func TestReviewCancellationRemovesWorktrees(t *testing.T) {
+	en, _ := setup(t)
+	r, err := en.Open(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := en.advance(context.Background(), r, func(r *store.Run) bool { return r.Station == StReview }); err != nil || r.Station != StReview {
+		t.Fatalf("before review: %+v %v", r, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := en.review(ctx, r); !errors.Is(err, context.Canceled) {
+		t.Fatalf("want cancellation: %v", err)
+	}
+	entries, err := os.ReadDir(en.Inv.TmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.Contains(entry.Name(), "-worktree-") {
+			t.Fatalf("cancelled review left worktree %s", entry.Name())
+		}
+	}
+	if trees, err := gitx.Run(en.Root, "worktree", "list", "--porcelain"); err != nil || strings.Count(trees, "worktree ") != 2 {
+		t.Fatalf("cancelled review left a registration: %s %v", trees, err)
 	}
 }
 
