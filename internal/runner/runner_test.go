@@ -6,7 +6,60 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vianel/wonder/internal/worker"
 )
+
+func TestWorkersWithoutGitHubTokens(t *testing.T) {
+	bin := t.TempDir()
+	fakes, _ := filepath.Abs("../../testdata/bin")
+	for _, name := range []string{"claude", "codex", "copilot"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(`#!/bin/sh
+printf '%s\n' "${GH_TOKEN+GH_TOKEN}" "${GITHUB_TOKEN+GITHUB_TOKEN}" "${GH_ENTERPRISE_TOKEN+GH_ENTERPRISE_TOKEN}" "${GITHUB_ENTERPRISE_TOKEN+GITHUB_ENTERPRISE_TOKEN}" "${COPILOT_GITHUB_TOKEN+COPILOT_GITHUB_TOKEN}" "$WONDER_TEST_KEEP"
+`), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+fakes+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_HERDR_DIR", t.TempDir())
+	// This credential comes from the pane shell, independently of wonder's env.
+	t.Setenv("FAKE_HERDR_GH_TOKEN", "pane-token")
+	t.Setenv("WONDER_TEST_KEEP", "kept")
+	tokens := []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "COPILOT_GITHUB_TOKEN"}
+	for _, key := range tokens {
+		t.Setenv(key, "parent-token")
+	}
+	for _, r := range []struct {
+		name string
+		r    Runner
+	}{{"exec", Exec{}}, {"herdr", &Herdr{}}} {
+		for _, wk := range []worker.Worker{worker.Claude{}, worker.Codex{}, worker.Copilot{}} {
+			for _, write := range []bool{false, true} {
+				mode := "read"
+				if write {
+					mode = "write"
+				}
+				t.Run(r.name+"/"+wk.Name()+"/"+mode, func(t *testing.T) {
+					tmp := t.TempDir()
+					argv := wk.Command(worker.Request{Dir: tmp, Write: write}, tmp)
+					res, err := r.r.Run(context.Background(), Job{Name: "probe", Argv: argv, Dir: tmp, Tmp: tmp})
+					want := "kept"
+					if wk.Name() == "copilot" {
+						want = "COPILOT_GITHUB_TOKEN kept"
+					}
+					if got := strings.Join(strings.Fields(string(res.Stdout)), " "); err != nil || res.ExitCode != 0 || got != want {
+						t.Fatalf("env names = %q, want %q; exit %d: %v", got, want, res.ExitCode, err)
+					}
+				})
+			}
+		}
+	}
+	for _, key := range tokens {
+		if os.Getenv(key) != "parent-token" {
+			t.Errorf("wonder's %s changed", key)
+		}
+	}
+}
 
 func TestExec(t *testing.T) {
 	r, err := Exec{}.Run(context.Background(), Job{Argv: []string{"sh", "-c", "cat; echo err >&2; exit 3"}, Stdin: "hi"})

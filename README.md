@@ -65,8 +65,11 @@ batch you've already judged before it goes on the line.
 ```
 
 **The one rule of the factory floor:** workers only edit files and hand back
-JSON. wonder itself does every commit, push, PR, comment and merge, so a
-confused worker can't push, merge or delete anything.
+JSON. wonder itself does every commit, push, PR, comment and merge. Workers
+start without general GitHub token variables. Claude's write commands
+are sandboxed; Codex uses its workspace sandbox. Copilot keeps its own login.
+See the [worker contract](docs/contract.md#isolation) for the factory walls
+and their limits.
 
 ---
 
