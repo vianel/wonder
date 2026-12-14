@@ -86,7 +86,7 @@ func pickCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			is, err := a.gh.OpenIssues()
+			is, err := a.gh.OpenIssues("")
 			if err != nil {
 				return err
 			}
