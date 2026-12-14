@@ -71,11 +71,11 @@ are sandboxed; Codex uses its workspace sandbox. Copilot keeps its own login.
 See the [worker contract](docs/contract.md#isolation) for the factory walls
 and their limits.
 
-Each Quality Control taster gets a fresh worktree at the PR head, runs relevant
-tests, and reports what it ran. Claude and Copilot's file-edit tools stay off;
+Each Quality Control taster gets a fresh worktree at the PR head and may run
+quick checks there (CI owns the test suite; the sandbox often blocks builds). Claude and Copilot's file-edit tools stay off;
 Codex gets a workspace-write sandbox in its worktree. wonder sweeps up each
 taster's worktree even if the tasting fails.
-Copilot can run tests too, but its existing ban on all git commands stays put.
+Copilot can run commands too, but its existing ban on all git commands stays put.
 
 ---
 

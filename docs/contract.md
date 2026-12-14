@@ -63,6 +63,11 @@ you previously used them for Copilot authentication.
 - Copilot keeps its git/gh tool denies and disables built-in MCP servers;
   read stations also deny shell and write tools.
 
+The walls also stop most toolchains from writing their caches (Go's build
+cache, npm, cargo) or fetching dependencies, so workers often can't build or
+test. That is deliberate: CI on the PR is the test run, and a red build goes
+back to the fixer.
+
 These are CLI guardrails, not a separate user account or container. Most host
 files remain readable. Copilot's authentication token remains accessible to
 its shell, and its stored credentials (including gh login fallback) are not
