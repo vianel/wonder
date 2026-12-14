@@ -47,9 +47,13 @@ func (c Client) Issue(n int) (Issue, error) {
 	return i, c.json(&i, "issue", "view", strconv.Itoa(n), "--json", "number,title,body,url")
 }
 
-func (c Client) OpenIssues() ([]Issue, error) {
+func (c Client) OpenIssues(label string) ([]Issue, error) {
 	var is []Issue
-	return is, c.json(&is, "issue", "list", "--state", "open", "--limit", "200", "--json", "number,title,url")
+	args := []string{"issue", "list", "--state", "open", "--limit", "200", "--json", "number,title,url"}
+	if label != "" {
+		args = append(args, "--label", label)
+	}
+	return is, c.json(&is, args...)
 }
 
 func (c Client) Repo() (string, error) {

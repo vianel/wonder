@@ -45,7 +45,7 @@ func root() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: false,
 	}
-	c.AddCommand(doctorCmd(), initCmd(), runCmd(), pickCmd(), resumeCmd(), gateCmd(), statusCmd(),
+	c.AddCommand(doctorCmd(), initCmd(), runCmd(), watchCmd(), pickCmd(), resumeCmd(), gateCmd(), statusCmd(),
 		harvestCmd(), tagCmd(), replayCmd(), promoteCmd(), statsCmd())
 	return c
 }
@@ -124,11 +124,31 @@ func drive(a *app, nums []int, askGate, yes bool) error {
 	e := a.engine()
 	e.AutoAnswer = yes || !gate.Interactive()
 	e.Answer = gate.Questions
+	runs, err := openRuns(e, nums)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signalCtx()
+	defer stop()
+	var g pipeline.GateFunc
+	if askGate {
+		g = gate.Ask
+	}
+	err = e.RunAll(ctx, runs, g)
+	if ctx.Err() != nil {
+		fmt.Println("\ninterrupted; state saved. Continue with `wonder resume <issue>`.")
+		return nil
+	}
+	summary(runs)
+	return err
+}
+
+func openRuns(e *pipeline.Engine, nums []int) ([]*store.Run, error) {
 	var runs []*store.Run
 	for _, n := range nums {
 		r, err := e.Open(n)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if r.Status == store.Done {
 			fmt.Printf("#%d is already done (PR %s)\n", n, r.PRURL)
@@ -137,19 +157,7 @@ func drive(a *app, nums []int, askGate, yes bool) error {
 		pipeline.Wake(r)
 		runs = append(runs, r)
 	}
-	ctx, stop := signalCtx()
-	defer stop()
-	var g pipeline.GateFunc
-	if askGate {
-		g = gate.Ask
-	}
-	err := e.RunAll(ctx, runs, g)
-	if ctx.Err() != nil {
-		fmt.Println("\ninterrupted; state saved. Continue with `wonder resume <issue>`.")
-		return nil
-	}
-	summary(runs)
-	return err
+	return runs, nil
 }
 
 func summary(runs []*store.Run) {

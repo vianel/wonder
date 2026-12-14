@@ -283,6 +283,20 @@ $ wonder resume 15      # answer the questions you skipped
 A **blocked** worker asked a question. wonder never answers it for you: it
 shows you the question and waits.
 
+### Leave it running
+
+Label issues `wonder`, then leave the factory humming:
+
+```sh
+wonder watch --label wonder --interval 5m
+```
+
+It checks immediately, then every five minutes, and only picks up open issues
+without a saved run. Workers share `max_panes` across every batch. Questions
+wait for `wonder resume`; the golden ticket rings for `wonder gate`, even with
+auto-merge enabled. No cards open while you're away. Ctrl+C saves the work;
+watch never restarts a saved batch. Go get a chocolate. 🍫
+
 ---
 
 ## 🧪 The tasting room: test prompts before they ship
@@ -378,6 +392,7 @@ output = 10.0
 | `wonder doctor` | checks git, gh, claude/codex/copilot, herdr, CI and config (`--fix` offers to install what's missing) |
 | `wonder init` | writes `wonder.toml` and prompts, updates `.gitignore` (`--commit-verdicts` keeps the log in git) |
 | `wonder run <issue>...` | runs issues through the factory (`--yes` takes the suggested answers to the spec's questions) |
+| `wonder watch` | picks up new open issues labelled `wonder` (`--label wonder`, `--interval 5m`); questions and gates wait for you |
 | `wonder pick` | choose open issues from a list |
 | `wonder gate [issue]` | answer runs waiting for you |
 | `wonder resume <issue>...` | continue after a stop, a usage limit or a block |
