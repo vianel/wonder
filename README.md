@@ -71,6 +71,12 @@ are sandboxed; Codex uses its workspace sandbox. Copilot keeps its own login.
 See the [worker contract](docs/contract.md#isolation) for the factory walls
 and their limits.
 
+Each Quality Control taster gets a fresh worktree at the PR head, runs relevant
+tests, and reports what it ran. Claude and Copilot's file-edit tools stay off;
+Codex gets a workspace-write sandbox in its worktree. wonder sweeps up each
+taster's worktree even if the tasting fails.
+Copilot can run tests too, but its existing ban on all git commands stays put.
+
 ---
 
 ## 🎟️ Getting in
@@ -296,8 +302,8 @@ wonder watch --label wonder --interval 5m
 
 It checks immediately, then every five minutes, and only picks up open issues
 without a saved run. Workers share `max_panes` across every batch. Questions
-wait for `wonder resume`; the golden ticket rings for `wonder gate`, even with
-auto-merge enabled. No cards open while you're away. Ctrl+C saves the work;
+wait for `wonder resume`; the golden ticket rings for `wonder gate` (unless
+`router.allow_auto` lets a PR through). No cards open while you're away. Ctrl+C saves the work;
 watch never restarts a saved batch. Go get a chocolate. 🍫
 
 ---
@@ -328,7 +334,8 @@ babysit: 0.4 CI fixes per run on average, max 2
 ```
 
 Got a new review recipe? Taste-test it against every past batch. wonder checks
-out each PR at the exact commit the reviewers saw, runs the current and the new
+out each PR at the exact commit the reviewers saw, gives every taster and repeat
+its own throwaway worktree just like live review, runs the current and the new
 prompt 3 times each, and scores them. A judge model reads your gate notes to
 decide whether a reviewer missed what you caught:
 

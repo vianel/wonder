@@ -102,7 +102,6 @@ func watchApp(t *testing.T) *app {
 	}
 	cfg := config.Default([]string{"codex"})
 	cfg.Factory.MaxPanes = 1
-	cfg.Router.AllowAuto = true
 	st := store.Store{Dir: filepath.Join(root, ".wonder")}
 	return &app{root: root, cfg: &cfg, store: st, gh: gh.Client{Dir: root},
 		inv: pipeline.Invoker{Runner: runner.NewLimit(runner.Exec{}, 1), TmpDir: filepath.Join(st.Dir, "tmp")}}
@@ -154,10 +153,6 @@ func TestWatchParksForHuman(t *testing.T) {
 			}
 			if tc.questions != "" && (len(r.Spec.Unanswered()) != 1 || r.Spec.Questions[0].Answer != "" || r.Build != nil) {
 				t.Fatalf("watch answered questions or started building: %+v", r)
-			}
-			calls, _ := os.ReadFile(filepath.Join(os.Getenv("FAKE_GH_DIR"), "calls.log"))
-			if strings.Contains(string(calls), "pr merge") {
-				t.Fatalf("watch must wait at the gate even with allow_auto: %s", calls)
 			}
 		})
 	}

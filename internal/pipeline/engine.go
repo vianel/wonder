@@ -210,6 +210,14 @@ func (e *Engine) invoke(ctx context.Context, r *store.Run, station, key string, 
 		return "", fmt.Errorf("%s: %w", promptPath, err)
 	}
 	name := fmt.Sprintf("f%d-%s", r.Issue, strings.ReplaceAll(key, ".", "-"))
+	dir := r.Worktree
+	if schemaName == schema.Review {
+		dir, err = gitx.WorktreeAddTemp(e.Root, e.Inv.TmpDir, name+"-worktree-", r.HeadSHA)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, gitx.WorktreeRemove(e.Root, dir)) }()
+	}
 	iv := e.Inv
 	iv.before = func() error { return e.budget(r) }
 	iv.spend = func(used worker.Usage) {
@@ -220,7 +228,7 @@ func (e *Engine) invoke(ctx context.Context, r *store.Run, station, key string, 
 		}
 		r.Usage[key] = r.Usage[key].Plus(Spend(e.Cfg, w.Worker, used))
 	}
-	raw, _, err := iv.Invoke(ctx, name, w, prompt, r.Worktree, write, schemaName)
+	raw, _, err := iv.Invoke(ctx, name, w, prompt, dir, write, schemaName)
 	if err != nil {
 		return "", err
 	}
@@ -467,18 +475,18 @@ func ReviewKeys(ws []config.Worker) []string {
 
 // Review runs Quality Control without saving the run or making a gate decision.
 func (e *Engine) Review(ctx context.Context, r *store.Run) error {
-	diff, err := gitx.Diff(r.Worktree, r.BaseSHA, "HEAD")
+	diff, err := gitx.Diff(r.Worktree, r.BaseSHA, r.HeadSHA)
 	if err != nil {
 		return err
 	}
-	stats, err := gitx.DiffStats(r.Worktree, r.BaseSHA, "HEAD")
+	stats, err := gitx.DiffStats(r.Worktree, r.BaseSHA, r.HeadSHA)
 	if err != nil {
 		return err
 	}
 	if len(diff) > maxDiff {
 		diff = diff[:maxDiff] + "\n… diff truncated …"
 	}
-	d := PromptData{Diff: diff}
+	d := PromptData{Diff: diff, BaseSHA: r.BaseSHA}
 	if r.Spec == nil {
 		d.Spec = fmt.Sprintf("PR #%d: %s\n\n%s", r.PR, r.Title, r.Body)
 	}

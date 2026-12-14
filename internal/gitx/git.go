@@ -2,6 +2,7 @@
 package gitx
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -49,6 +50,21 @@ func WorktreeAdd(repo, path, branch, base string) error {
 func WorktreeAddDetached(repo, path, sha string) error {
 	_, err := Run(repo, "worktree", "add", "--detach", path, sha)
 	return err
+}
+
+// WorktreeAddTemp creates a private detached worktree; the caller must remove it.
+func WorktreeAddTemp(repo, parent, prefix, sha string) (string, error) {
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	path, err := os.MkdirTemp(parent, prefix)
+	if err != nil {
+		return "", err
+	}
+	if err := WorktreeAddDetached(repo, path, sha); err != nil {
+		return "", errors.Join(err, os.RemoveAll(path))
+	}
+	return path, nil
 }
 
 func WorktreeRemove(repo, path string) error {

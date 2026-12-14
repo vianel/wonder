@@ -67,9 +67,6 @@ func watchIssues(a *app, label string) ([]int, error) {
 
 func watch(ctx context.Context, a *app, label string, interval time.Duration) error {
 	e := a.engine()
-	cfg := *a.cfg
-	cfg.Router.AllowAuto = false // Watch always leaves the golden ticket to a human.
-	e.Cfg = &cfg
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() {

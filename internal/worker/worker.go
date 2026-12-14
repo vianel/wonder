@@ -15,7 +15,8 @@ type Request struct {
 	Prompt string
 	Model  string
 	Dir    string   // working directory the agent operates in
-	Write  bool     // false = read-only
+	Write  bool     // allow file-edit tools
+	Run    bool     // allow build/test commands during review
 	Args   []string // extra args from config
 }
 

@@ -3,6 +3,7 @@ package gitx
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +49,23 @@ func TestDiffStats(t *testing.T) {
 		if IsTest(p) != want {
 			t.Errorf("IsTest(%q) != %v", p, want)
 		}
+	}
+}
+
+func TestWorktreeAddTempCleansUpFailedCheckout(t *testing.T) {
+	repo := t.TempDir()
+	if _, err := Run(repo, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(t.TempDir(), "reviews")
+	if _, err := WorktreeAddTemp(repo, parent, "review-", "missing-commit"); err == nil {
+		t.Fatal("want checkout failure")
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("failed checkout left files: %v %v", entries, err)
+	}
+	if trees, err := Run(repo, "worktree", "list", "--porcelain"); err != nil || strings.Count(trees, "worktree ") != 1 {
+		t.Fatalf("failed checkout left a registration: %s %v", trees, err)
 	}
 }

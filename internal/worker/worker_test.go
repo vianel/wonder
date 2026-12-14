@@ -11,7 +11,16 @@ import (
 )
 
 func TestClaudeWriteSandbox(t *testing.T) {
-	argv := Claude{}.Command(Request{Dir: "/w", Write: true}, t.TempDir())
+	for _, req := range []Request{{Dir: "/w", Write: true}, {Dir: "/w", Run: true}} {
+		testClaudeSandbox(t, Claude{}.Command(req, t.TempDir()))
+	}
+	if argv := (Claude{}).Command(Request{Dir: "/w"}, t.TempDir()); slices.Contains(argv, "--settings") {
+		t.Fatalf("read-only reviewer needs no sandbox: %q", argv)
+	}
+}
+
+func testClaudeSandbox(t *testing.T, argv []string) {
+	t.Helper()
 	i := slices.Index(argv, "--settings")
 	if i < 0 || i+1 == len(argv) {
 		t.Fatalf("missing sandbox settings: %q", argv)
@@ -38,7 +47,7 @@ func TestClaudeWriteSandbox(t *testing.T) {
 		t.Fatalf("gh credentials readable: %s", argv[i+1])
 	}
 	i = slices.Index(argv, "--disallowedTools")
-	if i < 0 || i+1 == len(argv) || argv[i+1] != claudeDenied {
+	if i < 0 || i+1 == len(argv) || !strings.HasSuffix(argv[i+1], claudeDenied) {
 		t.Fatalf("missing deny-list: %q", argv)
 	}
 }
@@ -86,6 +95,43 @@ func TestClaudeParse(t *testing.T) {
 	}
 }
 
+func TestClaudePermissions(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		req     Request
+		allowed string
+		denied  string
+	}{
+		{"read-only", Request{}, "Read,Grep,Glob,LS,Bash(git diff:*),Bash(git log:*),Bash(git show:*)", "Edit,MultiEdit,Write,NotebookEdit," + claudeDenied},
+		{"review", Request{Run: true}, "Read,Grep,Glob,LS,Bash", "Edit,MultiEdit,Write,NotebookEdit," + claudeDenied},
+		{"write", Request{Write: true}, "Read,Grep,Glob,LS,Edit,MultiEdit,Write,Bash", claudeDenied},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			argv := strings.Join(Claude{}.Command(c.req, ""), " ")
+			if !strings.Contains(argv, "--allowedTools "+c.allowed+" --disallowedTools "+c.denied) {
+				t.Fatalf("permissions: %s", argv)
+			}
+		})
+	}
+}
+
+func TestCodexPermissions(t *testing.T) {
+	for _, c := range []struct {
+		req     Request
+		sandbox string
+	}{
+		{Request{}, "read-only"},
+		{Request{Run: true}, "workspace-write"},
+		{Request{Write: true}, "workspace-write"},
+	} {
+		c.req.Dir = "/review-worktree"
+		argv := strings.Join(Codex{}.Command(c.req, "/scratch"), " ")
+		if !strings.Contains(argv, "-s "+c.sandbox+" -C /review-worktree ") {
+			t.Fatalf("sandbox: %s", argv)
+		}
+	}
+}
+
 func TestCodexParseSumsTurns(t *testing.T) {
 	tmp := t.TempDir()
 	_ = os.WriteFile(filepath.Join(tmp, "last.txt"), []byte("done"), 0o644)
@@ -109,6 +155,15 @@ func TestCopilot(t *testing.T) {
 	}
 	if argv := strings.Join(Copilot{}.Command(Request{Dir: "/w", Write: true}, tmp), " "); strings.Contains(argv, "--deny-tool write") {
 		t.Errorf("write mode can't write: %s", argv)
+	}
+	argv = strings.Join(Copilot{}.Command(Request{Dir: "/w", Run: true}, tmp), " ")
+	for _, want := range []string{"--deny-tool write", "--deny-tool shell(git:*)", "--deny-tool shell(gh:*)", "--disable-builtin-mcps"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("review argv lacks %q: %s", want, argv)
+		}
+	}
+	if strings.Contains(argv+" ", "--deny-tool shell ") {
+		t.Errorf("review can't run tests: %s", argv)
 	}
 	// Shape of a real --usage-output-file.
 	_ = os.WriteFile(filepath.Join(tmp, "usage.json"), []byte(`{"totalPremiumRequestCost":1,"tokenDetails":{"input":{"tokenCount":13344},"cache_read":{"tokenCount":1536},"cache_write":{"tokenCount":100},"output":{"tokenCount":9}}}`), 0o644)
