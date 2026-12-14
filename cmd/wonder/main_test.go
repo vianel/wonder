@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vianel/wonder/internal/config"
+	"github.com/vianel/wonder/internal/store"
 )
 
 // pathWith builds a PATH dir holding only the named tools: fakes from
@@ -127,12 +128,14 @@ func TestInitWithOnlyCodex(t *testing.T) {
 
 func TestRenderedDefaultConfigLoads(t *testing.T) {
 	root := t.TempDir()
-	_ = os.WriteFile(filepath.Join(root, config.File), []byte(renderConfig(config.Default([]string{"claude", "codex"}))), 0o644)
+	c := config.Default([]string{"claude", "codex"})
+	c.Factory.MaxCostUSD = 2.5
+	_ = os.WriteFile(filepath.Join(root, config.File), []byte(renderConfig(c)), 0o644)
 	cfg, err := config.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Stations.Review.Workers) != 2 || cfg.Stations.Review.Workers[1].Model != "opus" || cfg.Eval.Judge.Prompt == "" {
+	if len(cfg.Stations.Review.Workers) != 2 || cfg.Stations.Review.Workers[1].Model != "opus" || cfg.Eval.Judge.Prompt == "" || cfg.Factory.MaxCostUSD != 2.5 {
 		t.Fatalf("%+v", cfg)
 	}
 }
@@ -144,5 +147,42 @@ func TestIssueArgs(t *testing.T) {
 	}
 	if _, err := issues([]string{"https://github.com/o/r/pull/9"}); err == nil {
 		t.Fatal("a PR URL is not an issue")
+	}
+}
+
+func TestResumeGrantsAnotherBudgetAllowance(t *testing.T) {
+	root := repo(t)
+	pathWith(t, "git", "gh")
+	cfg := config.Default([]string{"claude"})
+	cfg.Factory.MaxCostUSD = 2
+	if err := os.WriteFile(filepath.Join(root, config.File), []byte(renderConfig(cfg)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := store.Store{Dir: filepath.Join(root, ".wonder")}
+	r := &store.Run{Issue: 7, Station: "spec", Status: store.Blocked,
+		Error: "blocked: budget: spent $5.00 of $2.00 cap", CostAllowanceUSD: 2,
+		Usage: map[string]store.Usage{"spec": {Calls: 1, CostUSD: 5}}}
+	if err := st.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(wd); err != nil {
+			t.Error(err)
+		}
+	})
+	c := resumeCmd()
+	if err := c.RunE(c, []string{"7"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err = st.Load(7)
+	if err != nil || r.CostAllowanceUSD != 4 || r.Status != store.Blocked || r.Error != "blocked: budget: spent $5.00 of $4.00 cap" || r.Usage["spec"].Calls != 1 {
+		t.Fatalf("resumed budget: %+v %v", r, err)
 	}
 }

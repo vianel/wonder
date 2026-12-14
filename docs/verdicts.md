@@ -18,6 +18,10 @@ The exception is `.wonder/prompts/`, which you should commit.
 not answered yet), `paused_rate_limit`, `blocked` and `failed`.
 `wonder resume <issue>` continues from any of them.
 
+Budget stops use `blocked`, with the spend and allowance in `error`.
+`cost_allowance_usd` saves the run's cumulative allowance; resuming a budget
+stop adds one configured `factory.max_cost_usd` to it.
+
 ## Verdict line
 
 ```json

@@ -216,12 +216,13 @@ func renderConfig(c config.Config) string {
 [factory]
 max_panes = %d          # max workers running at once, across all issues
 base_branch = %q
+max_cost_usd = %g       # per-run priced spend cap; 0 = no cap
 
 [router]
 allow_auto = %t        # true lets PRs that pass every rule merge without the gate
 max_diff_lines = %d
 
-`, c.Factory.MaxPanes, c.Factory.BaseBranch, c.Router.AllowAuto, c.Router.MaxDiffLines)
+`, c.Factory.MaxPanes, c.Factory.BaseBranch, c.Factory.MaxCostUSD, c.Router.AllowAuto, c.Router.MaxDiffLines)
 	b.WriteString(stationTOML("stations.spec", c.Stations.Spec))
 	b.WriteString(stationTOML("stations.build", c.Stations.Build))
 	b.WriteString(stationTOML("stations.fix", c.Stations.Fix))
