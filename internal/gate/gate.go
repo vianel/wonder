@@ -292,10 +292,17 @@ func Summary(r *store.Run, width int) string {
 		}
 	}
 
-	if len(r.Reviews) > 0 {
+	b.WriteString(Reviewers(r.Reviews, width))
+	return b.String()
+}
+
+// Reviewers renders verdicts and numbered findings as on the golden-ticket card.
+func Reviewers(reviews map[string]store.Review, width int) string {
+	var b strings.Builder
+	if len(reviews) > 0 {
 		fmt.Fprintf(&b, "\n  %s\n", bold.Render("Reviewers"))
-		for _, n := range sortedNames(r.Reviews) {
-			rv := r.Reviews[n]
+		for _, n := range sortedNames(reviews) {
+			rv := reviews[n]
 			mark := good.Render("✓ approve")
 			if rv.Verdict == "changes" {
 				mark = bad.Render("✗ changes")
@@ -304,7 +311,7 @@ func Summary(r *store.Run, width int) string {
 		}
 	}
 
-	agreed, solo := Merge(r.Reviews)
+	agreed, solo := Merge(reviews)
 	num := 0 // numbered across both sections, as Findings and Pick count them
 	section := func(name string, items []Item) {
 		if len(items) == 0 {

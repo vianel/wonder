@@ -60,8 +60,18 @@ func (c Client) Repo() (string, error) {
 }
 
 type PR struct {
-	Number int    `json:"number"`
-	URL    string `json:"url"`
+	Number     int    `json:"number"`
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	State      string `json:"state"`
+	BaseRefOid string `json:"baseRefOid"`
+	HeadRefOid string `json:"headRefOid"`
+}
+
+func (c Client) PullRequest(ref string) (PR, error) {
+	var p PR
+	return p, c.json(&p, "pr", "view", "--json", "number,url,title,body,state,baseRefOid,headRefOid", "--", ref)
 }
 
 var prNum = regexp.MustCompile(`/pull/(\d+)`)
@@ -192,8 +202,8 @@ func (c Client) Conflicting(ctx context.Context, pr int) (bool, error) {
 	return false, nil
 }
 
-func (c Client) Comment(pr int, body string) error {
-	_, err := c.run("pr", "comment", strconv.Itoa(pr), "--body", body)
+func (c Client) Comment(pr string, body string) error {
+	_, err := c.run("pr", "comment", pr, "--body", body)
 	return err
 }
 

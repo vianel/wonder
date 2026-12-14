@@ -45,7 +45,7 @@ func root() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: false,
 	}
-	c.AddCommand(doctorCmd(), initCmd(), runCmd(), pickCmd(), resumeCmd(), gateCmd(), statusCmd(),
+	c.AddCommand(doctorCmd(), initCmd(), runCmd(), reviewCmd(), pickCmd(), resumeCmd(), gateCmd(), statusCmd(),
 		harvestCmd(), tagCmd(), replayCmd(), promoteCmd(), statsCmd())
 	return c
 }

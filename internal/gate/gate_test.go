@@ -20,6 +20,25 @@ func TestMerge(t *testing.T) {
 	}
 }
 
+func TestReviewers(t *testing.T) {
+	r := findingsRun()
+	a := r.Reviews["claude"]
+	a.Summary = "Fix the keys."
+	r.Reviews["claude"] = a
+	got := Reviewers(r.Reviews, 100)
+	for _, want := range []string{"Reviewers", "claude  ✗ changes  Fix the keys.", "codex   ✓ approve", " 1 high", "index.ts — keys collide (claude)", " 2 medium", " 3 low"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if !strings.HasSuffix(Summary(r, 100), got) {
+		t.Error("gate card and standalone review formatting differ")
+	}
+	if got := Reviewers(nil, 100); got != "" {
+		t.Errorf("empty reviews: %q", got)
+	}
+}
+
 func TestPlain(t *testing.T) {
 	r := &store.Run{Issue: 1}
 	if ship, _, reason, ok := Plain(r, lines("s\n2\n"), io.Discard); !ship || !ok || reason != store.Deadline {
