@@ -94,12 +94,31 @@ func (e *Engine) Open(issue int) (*store.Run, error) {
 	return r, err
 }
 
-// Wake makes a paused, blocked or failed run runnable again.
-func Wake(r *store.Run) {
+// Wake makes a paused, blocked or failed run runnable again. Only an explicit
+// resume passes maxCostUSD to grant a budget-blocked run another cap's worth.
+func Wake(r *store.Run, maxCostUSD float64) {
+	if r.Status == store.Blocked && strings.HasPrefix(r.Error, "blocked: budget:") {
+		r.CostAllowanceUSD += maxCostUSD
+	}
 	switch r.Status {
 	case store.Paused, store.Blocked, store.Failed, store.WaitingAnswers:
 		r.Status, r.Error, r.ResetAt = store.Running, "", nil
 	}
+}
+
+func (e *Engine) budget(r *store.Run) error {
+	e.usageMu.Lock()
+	defer e.usageMu.Unlock()
+	if e.Cfg.Factory.MaxCostUSD == 0 {
+		return nil
+	}
+	if r.CostAllowanceUSD == 0 {
+		r.CostAllowanceUSD = e.Cfg.Factory.MaxCostUSD
+	}
+	if spent := store.TotalUsage(r.Usage).CostUSD; spent > r.CostAllowanceUSD {
+		return &BlockedError{Msg: fmt.Sprintf("budget: spent $%.2f of $%.2f cap", spent, r.CostAllowanceUSD)}
+	}
+	return nil
 }
 
 // Advance runs stations until the run waits on a human, finishes or stops.
@@ -112,7 +131,13 @@ func (e *Engine) advance(ctx context.Context, r *store.Run, stop func(*store.Run
 			r.Status, r.Error = store.Paused, "another station hit a usage limit"
 			break
 		}
-		err := e.step(ctx, r)
+		err := e.budget(r)
+		if err == nil {
+			err = e.step(ctx, r)
+			if budgetErr := e.budget(r); budgetErr != nil {
+				err = budgetErr
+			}
+		}
 		var rl *worker.RateLimitError
 		var bl *BlockedError
 		switch {
@@ -154,7 +179,7 @@ func (e *Engine) step(ctx context.Context, r *store.Run) error {
 	case StFix:
 		return e.fix(ctx, r)
 	case StReview:
-		return e.review(ctx, r)
+		return e.Review(ctx, r)
 	case StRoute:
 		return e.route(r)
 	case StGate:
@@ -185,13 +210,25 @@ func (e *Engine) invoke(ctx context.Context, r *store.Run, station, key string, 
 		return "", fmt.Errorf("%s: %w", promptPath, err)
 	}
 	name := fmt.Sprintf("f%d-%s", r.Issue, strings.ReplaceAll(key, ".", "-"))
-	raw, used, err := e.Inv.Invoke(ctx, name, w, prompt, r.Worktree, write, schemaName)
-	e.usageMu.Lock()
-	if r.Usage == nil {
-		r.Usage = map[string]store.Usage{}
+	dir := r.Worktree
+	if schemaName == schema.Review {
+		dir, err = gitx.WorktreeAddTemp(e.Root, e.Inv.TmpDir, name+"-worktree-", r.HeadSHA)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, gitx.WorktreeRemove(e.Root, dir)) }()
 	}
-	r.Usage[key] = r.Usage[key].Plus(Spend(e.Cfg, w.Worker, used))
-	e.usageMu.Unlock()
+	iv := e.Inv
+	iv.before = func() error { return e.budget(r) }
+	iv.spend = func(used worker.Usage) {
+		e.usageMu.Lock()
+		defer e.usageMu.Unlock()
+		if r.Usage == nil {
+			r.Usage = map[string]store.Usage{}
+		}
+		r.Usage[key] = r.Usage[key].Plus(Spend(e.Cfg, w.Worker, used))
+	}
+	raw, _, err := iv.Invoke(ctx, name, w, prompt, dir, write, schemaName)
 	if err != nil {
 		return "", err
 	}
@@ -436,17 +473,22 @@ func ReviewKeys(ws []config.Worker) []string {
 	return keys
 }
 
-func (e *Engine) review(ctx context.Context, r *store.Run) error {
-	diff, err := gitx.Diff(r.Worktree, r.BaseSHA, "HEAD")
+// Review runs Quality Control without saving the run or making a gate decision.
+func (e *Engine) Review(ctx context.Context, r *store.Run) error {
+	diff, err := gitx.Diff(r.Worktree, r.BaseSHA, r.HeadSHA)
 	if err != nil {
 		return err
 	}
-	stats, err := gitx.DiffStats(r.Worktree, r.BaseSHA, "HEAD")
+	stats, err := gitx.DiffStats(r.Worktree, r.BaseSHA, r.HeadSHA)
 	if err != nil {
 		return err
 	}
 	if len(diff) > maxDiff {
 		diff = diff[:maxDiff] + "\n… diff truncated …"
+	}
+	d := PromptData{Diff: diff, BaseSHA: r.BaseSHA}
+	if r.Spec == nil {
+		d.Spec = fmt.Sprintf("PR #%d: %s\n\n%s", r.PR, r.Title, r.Body)
 	}
 	rc := e.Cfg.Stations.Review
 	keys := ReviewKeys(rc.Workers)
@@ -455,27 +497,35 @@ func (e *Engine) review(ctx context.Context, r *store.Run) error {
 	reviews := make([]store.Review, len(keys))
 	hashes := make([]string, len(keys))
 	errs := make([]error, len(keys))
+	if r.Reviews == nil {
+		r.Reviews = map[string]store.Review{}
+	}
 	var wg sync.WaitGroup
-	for i := range keys {
+	for i, k := range keys {
+		if _, ok := r.Reviews[k]; ok {
+			continue
+		}
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			hashes[i], errs[i] = e.invoke(ctx, r, StReview, "review."+keys[i], rc.Workers[i], rc.Prompt, PromptData{Diff: diff}, false, schema.Review, &reviews[i])
+			hashes[i], errs[i] = e.invoke(ctx, r, StReview, "review."+keys[i], rc.Workers[i], rc.Prompt, d, false, schema.Review, &reviews[i])
 		}(i)
 	}
 	wg.Wait()
+	for i, k := range keys {
+		if hashes[i] == "" {
+			continue
+		}
+		r.Reviews[k] = reviews[i]
+		e.record(r, StReview, "review."+k, hashes[i], rc.Workers[i])
+		e.logf(r, "%s: %s (%d findings)", k, reviews[i].Verdict, len(reviews[i].Findings))
+	}
 	if err := errors.Join(errs...); err != nil {
 		var rl *worker.RateLimitError
 		if errors.As(err, &rl) {
 			return rl
 		}
 		return err
-	}
-	r.Reviews = map[string]store.Review{}
-	for i, k := range keys {
-		r.Reviews[k] = reviews[i]
-		e.record(r, StReview, "review."+k, hashes[i], rc.Workers[i])
-		e.logf(r, "%s: %s (%d findings)", k, reviews[i].Verdict, len(reviews[i].Findings))
 	}
 	r.DiffStats, r.Station = &stats, StRoute
 	return nil
@@ -539,7 +589,7 @@ func (e *Engine) Decide(r *store.Run, ship bool, notes, reason string) error {
 	}
 	r.GateRounds++
 	if notes != "" && r.PR != 0 {
-		_ = e.GH.Comment(r.PR, fmt.Sprintf("🎫 **Gate: %s**\n\n%s", verdict, notes))
+		_ = e.GH.Comment(strconv.Itoa(r.PR), fmt.Sprintf("🎫 **Gate: %s**\n\n%s", verdict, notes))
 	}
 	r.Status, r.Station = store.Running, StMerge
 	if !ship {

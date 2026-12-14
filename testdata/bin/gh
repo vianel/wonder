@@ -5,7 +5,8 @@ d="${FAKE_GH_DIR:?}"
 echo "$*" >> "$d/calls.log"
 case "$1 $2" in
   "issue view") printf '{"number":%s,"title":"Add greeting %s","body":"Please greet.","url":"https://github.com/o/r/issues/%s"}\n' "$3" "$3" "$3" ;;
-  "issue list") echo '[{"number":1,"title":"one","url":"u"},{"number":2,"title":"two","url":"u"}]' ;;
+  "issue list")
+    cat "$d/issues.json" 2>/dev/null || echo '[{"number":1,"title":"one","url":"u"},{"number":2,"title":"two","url":"u"}]' ;;
   "repo view") echo '{"nameWithOwner":"o/r"}' ;;
   "pr list")
     if [ "$3" = "--head" ]; then

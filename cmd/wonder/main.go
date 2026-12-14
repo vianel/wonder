@@ -45,7 +45,7 @@ func root() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: false,
 	}
-	c.AddCommand(doctorCmd(), initCmd(), runCmd(), pickCmd(), resumeCmd(), gateCmd(), statusCmd(),
+	c.AddCommand(doctorCmd(), initCmd(), runCmd(), watchCmd(), reviewCmd(), pickCmd(), resumeCmd(), gateCmd(), statusCmd(),
 		harvestCmd(), tagCmd(), replayCmd(), promoteCmd(), statsCmd())
 	return c
 }
@@ -124,18 +124,9 @@ func drive(a *app, nums []int, askGate, yes bool) error {
 	e := a.engine()
 	e.AutoAnswer = yes || !gate.Interactive()
 	e.Answer = gate.Questions
-	var runs []*store.Run
-	for _, n := range nums {
-		r, err := e.Open(n)
-		if err != nil {
-			return err
-		}
-		if r.Status == store.Done {
-			fmt.Printf("#%d is already done (PR %s)\n", n, r.PRURL)
-			continue
-		}
-		pipeline.Wake(r)
-		runs = append(runs, r)
+	runs, err := openRuns(e, nums)
+	if err != nil {
+		return err
 	}
 	ctx, stop := signalCtx()
 	defer stop()
@@ -143,13 +134,30 @@ func drive(a *app, nums []int, askGate, yes bool) error {
 	if askGate {
 		g = gate.Ask
 	}
-	err := e.RunAll(ctx, runs, g)
+	err = e.RunAll(ctx, runs, g)
 	if ctx.Err() != nil {
 		fmt.Println("\ninterrupted; state saved. Continue with `wonder resume <issue>`.")
 		return nil
 	}
 	summary(runs)
 	return err
+}
+
+func openRuns(e *pipeline.Engine, nums []int) ([]*store.Run, error) {
+	var runs []*store.Run
+	for _, n := range nums {
+		r, err := e.Open(n)
+		if err != nil {
+			return nil, err
+		}
+		if r.Status == store.Done {
+			fmt.Printf("#%d is already done (PR %s)\n", n, r.PRURL)
+			continue
+		}
+		pipeline.Wake(r, 0)
+		runs = append(runs, r)
+	}
+	return runs, nil
 }
 
 func summary(runs []*store.Run) {
@@ -206,8 +214,16 @@ func resumeCmd() *cobra.Command {
 				return err
 			}
 			for _, n := range nums {
-				if _, err := a.store.Load(n); errors.Is(err, fs.ErrNotExist) {
+				r, err := a.store.Load(n)
+				if errors.Is(err, fs.ErrNotExist) {
 					return fmt.Errorf("no saved run for #%d; start it with `wonder run %d`", n, n)
+				}
+				if err != nil {
+					return err
+				}
+				pipeline.Wake(r, a.cfg.Factory.MaxCostUSD)
+				if err := a.store.Save(r); err != nil {
+					return err
 				}
 			}
 			return drive(a, nums, true, yes)

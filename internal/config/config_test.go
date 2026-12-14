@@ -64,3 +64,26 @@ func TestPromptFallsBackToEmbedded(t *testing.T) {
 		t.Fatalf("got %q, %v", p, err)
 	}
 }
+
+func TestMaxCostUSD(t *testing.T) {
+	if got := Default([]string{"claude"}).Factory.MaxCostUSD; got != 0 {
+		t.Fatalf("default cap: %v", got)
+	}
+	for _, value := range []string{"0", "1.5", "-1", "nan", "inf"} {
+		t.Run(value, func(t *testing.T) {
+			dir := t.TempDir()
+			text := "[factory]\nmax_cost_usd = " + value + "\n[[stations.review.workers]]\nworker = \"claude\"\n"
+			if err := os.WriteFile(filepath.Join(dir, File), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			c, err := Load(dir)
+			if value == "-1" || value == "nan" || value == "inf" {
+				if err == nil || !strings.Contains(err.Error(), "factory.max_cost_usd must be >= 0") {
+					t.Fatalf("want cap validation error, got %v", err)
+				}
+			} else if err != nil || (value == "1.5" && c.Factory.MaxCostUSD != 1.5) {
+				t.Fatalf("cap: %+v %v", c, err)
+			}
+		})
+	}
+}

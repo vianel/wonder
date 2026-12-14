@@ -65,8 +65,9 @@ func (h *Herdr) Run(ctx context.Context, j Job) (Result, error) {
 // wonder's PATH: the pane's shell may resolve a CLI to another binary (AWS
 // Copilot vs GitHub's). Plain bash 3.2 syntax so it runs on stock macOS.
 func (h *Herdr) script(j Job, marker string) string {
-	q := make([]string, len(j.Argv))
-	for i, a := range j.Argv {
+	argv := workerCommand(j.Argv)
+	q := make([]string, len(argv))
+	for i, a := range argv {
 		q[i] = shq(a)
 	}
 	t := func(f string) string { return shq(filepath.Join(j.Tmp, f)) }

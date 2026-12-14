@@ -38,6 +38,44 @@ Write stations (build and fix) share this contract:
 
 Breaking changes to a schema add a new `vN` file and bump the version.
 
+## Isolation
+
+Workers mix the chocolate; wonder holds the shipping keys. In every station,
+both subprocesses and herdr pane commands start with `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` unset. wonder's own `gh`
+commands keep the user's credentials.
+
+Only Copilot keeps `COPILOT_GITHUB_TOKEN`, which it can use to authenticate
+itself; Claude and Codex lose that too. For Copilot, use its saved login or
+`COPILOT_GITHUB_TOKEN`; general GitHub token variables are stripped even if
+you previously used them for Copilot authentication.
+
+- Claude build/fix enables [Bash sandboxing](https://code.claude.com/docs/en/settings-reference#sandbox)
+  with filesystem isolation, no unsandboxed retry, and failure if the sandbox
+  is unavailable. Shell writes stay in the worktree and the CLI's scratch/cache
+  paths by default; shell reads of `~/.config/gh` are denied, and so is all
+  network (`strictAllowlist`, matching Codex). A matching Read deny rule protects
+  file tools too. The git/gh/`security` command deny-list stays on, but the
+  macOS Keychain itself is not sandboxed.
+- Codex build/fix keeps `-s workspace-write`, whose shell network access is
+  [off by default](https://learn.chatgpt.com/docs/agent-approvals-security#network-access).
+  wonder supplies no network override. Read stations use `-s read-only`.
+- Copilot keeps its git/gh tool denies and disables built-in MCP servers;
+  read stations also deny shell and write tools.
+
+The walls also stop most toolchains from writing their caches (Go's build
+cache, npm, cargo) or fetching dependencies, so workers often can't build or
+test. That is deliberate: CI on the PR is the test run, and a red build goes
+back to the fixer.
+
+These are CLI guardrails, not a separate user account or container. Most host
+files remain readable. Copilot's authentication token remains accessible to
+its shell, and its stored credentials (including gh login fallback) are not
+isolated. CLI settings, extra station `args`, hooks and external tools can
+widen access; keep them trusted. In particular, Codex config can enable shell
+network access, and Claude settings can add writable paths or exclude commands
+from its sandbox. Other credential stores are not comprehensively hidden.
+
 ## Usage limits
 
 When a CLI exits with a usage-limit error, the run becomes `paused_rate_limit`,

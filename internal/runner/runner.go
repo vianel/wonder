@@ -36,7 +36,8 @@ type Exec struct{}
 
 func (Exec) Run(ctx context.Context, j Job) (Result, error) {
 	var out, errb bytes.Buffer
-	cmd := exec.CommandContext(ctx, j.Argv[0], j.Argv[1:]...)
+	argv := workerCommand(j.Argv)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = j.Dir, strings.NewReader(j.Stdin), &out, &errb
 	err := cmd.Run()
 	r := Result{Stdout: out.Bytes(), Stderr: errb.Bytes()}
@@ -45,6 +46,17 @@ func (Exec) Run(ctx context.Context, j Job) (Result, error) {
 		r.ExitCode, err = ee.ExitCode(), nil
 	}
 	return r, err
+}
+
+// Strip credentials at launch, including those inherited from a herdr pane shell.
+func workerCommand(argv []string) []string {
+	cmd := []string{"env", "-u", "GH_TOKEN", "-u", "GITHUB_TOKEN",
+		"-u", "GH_ENTERPRISE_TOKEN", "-u", "GITHUB_ENTERPRISE_TOKEN"}
+	// Copilot needs its own token to authenticate; other workers don't.
+	if argv[0] != "copilot" {
+		cmd = append(cmd, "-u", "COPILOT_GITHUB_TOKEN")
+	}
+	return append(cmd, argv...)
 }
 
 // Limit caps how many jobs run at once across all issues (max_panes).

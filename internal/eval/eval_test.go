@@ -3,6 +3,7 @@ package eval
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +35,7 @@ func setup(t *testing.T) (*Eval, *bytes.Buffer) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_STATE", t.TempDir())
 	t.Setenv("FAKE_JUDGE_MISSED", "false")
-	for _, k := range []string{"FAKE_REVIEW_CODEX", "FAKE_REVIEW_CLAUDE", "FAKE_INVALID_ONCE", "FAKE_RATE_LIMIT"} {
+	for _, k := range []string{"FAKE_REVIEW_CODEX", "FAKE_REVIEW_CLAUDE", "FAKE_INVALID_ONCE", "FAKE_RATE_LIMIT", "FAKE_REVIEW_HOOK"} {
 		t.Setenv(k, "")
 	}
 	for _, k := range []string{"AUTHOR", "COMMITTER"} {
@@ -136,6 +137,80 @@ func TestReplayRouterAndStats(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "codex") || !strings.Contains(out.String(), "3 unsafe") {
 		t.Fatalf("stats:\n%s", out)
+	}
+}
+
+func TestReplayReviewersGetOwnWorktrees(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fail=%v", fail), func(t *testing.T) {
+			e, _ := setup(t)
+			vs, err := e.Store.Verdicts()
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := vs[0]
+			hook := `set -e
+printf '%s\t%s\n' "$PWD" "$(git rev-parse HEAD)" >> "$FAKE_STATE/review_worktrees.log"
+test "$(cat f.txt)" = bad
+test ! -e review-artifact
+echo generated > review-artifact
+echo dirty > f.txt
+`
+			if fail {
+				hook += "echo 'review failed on purpose' >&2; exit 7\n"
+			}
+			t.Setenv("FAKE_REVIEW_HOOK", hook)
+			prompt, err := config.Prompt(e.Root, e.Cfg.Stations.Review.Prompt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := e.replayOne(context.Background(), v, prompt, prompt, "", 2)
+			if fail {
+				if err == nil || !strings.Contains(err.Error(), "review failed on purpose") {
+					t.Fatalf("want reviewer failure: %v", err)
+				}
+			} else if err != nil || row.Current.Runs != 4 || row.Candidate.Runs != 4 {
+				t.Fatalf("replay: %+v %v", row, err)
+			}
+			log, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_STATE"), "review_worktrees.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen := map[string]bool{}
+			for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+				fields := strings.Split(line, "\t")
+				if len(fields) != 2 || fields[1] != v.HeadSHA || seen[fields[0]] || filepath.Dir(fields[0]) != e.Inv.TmpDir {
+					t.Fatalf("replay worktrees:\n%s", log)
+				}
+				seen[fields[0]] = true
+				if _, err := os.Stat(fields[0]); !os.IsNotExist(err) {
+					t.Fatalf("worktree was not removed: %s: %v", fields[0], err)
+				}
+			}
+			if len(seen) != 8 {
+				t.Fatalf("want 8 distinct review worktrees:\n%s", log)
+			}
+			if trees := git(t, e.Root, "worktree", "list", "--porcelain"); strings.Count(trees, "worktree ") != 1 {
+				t.Fatalf("replay worktrees still registered: %s", trees)
+			}
+			if content, _ := os.ReadFile(filepath.Join(e.Root, "f.txt")); string(content) != "base\n" {
+				t.Fatalf("review changed the original checkout: %s", content)
+			}
+		})
+	}
+}
+
+func TestReplayRendersBothPromptsBeforeStartingReviewers(t *testing.T) {
+	e, _ := setup(t)
+	vs, err := e.Store.Verdicts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.replayOne(context.Background(), vs[0], "You are a code reviewer", "{{.Missing}}", "", 1); err == nil {
+		t.Fatal("want invalid candidate template error")
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("FAKE_STATE"), "agent_calls.log")); !os.IsNotExist(err) {
+		t.Fatalf("reviewers started before both prompts rendered: %v", err)
 	}
 }
 

@@ -26,6 +26,7 @@ type PromptData struct {
 	Issue     gh.Issue
 	Spec      string // JSON
 	Diff      string
+	BaseSHA   string // review only
 	Reason    string
 	Input     string
 	Review    string // JSON, judge only
@@ -66,6 +67,8 @@ func (e *BlockedError) Error() string { return "blocked: " + e.Msg }
 type Invoker struct {
 	Runner runner.Runner
 	TmpDir string
+	before func() error
+	spend  func(worker.Usage)
 }
 
 // Spend turns a worker's reported usage into stored usage, pricing tokens
@@ -96,11 +99,16 @@ func (iv Invoker) Invoke(ctx context.Context, name string, w config.Worker, prom
 	used.HasCost = true // Add keeps it only if every attempt reported a cost
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
+		if iv.before != nil {
+			if err := iv.before(); err != nil {
+				return nil, used, err
+			}
+		}
 		tmp, err := os.MkdirTemp(iv.TmpDir, name+"-*")
 		if err != nil {
 			return nil, used, err
 		}
-		req := worker.Request{Prompt: prompt, Model: w.Model, Dir: dir, Write: write, Args: w.Args}
+		req := worker.Request{Prompt: prompt, Model: w.Model, Dir: dir, Write: write, Run: schemaName == schema.Review, Args: w.Args}
 		start := time.Now()
 		res, err := iv.Runner.Run(ctx, runner.Job{Name: name, Argv: wk.Command(req, tmp), Dir: dir, Stdin: prompt, Tmp: tmp})
 		if err != nil {
@@ -109,6 +117,9 @@ func (iv Invoker) Invoke(ctx context.Context, name string, w config.Worker, prom
 		text, u, perr := wk.Parse(res.Stdout, tmp)
 		u.Seconds = time.Since(start).Seconds()
 		used = used.Add(u)
+		if iv.spend != nil {
+			iv.spend(u)
+		}
 		if res.ExitCode != 0 || perr != nil {
 			all := append(append([]byte{}, res.Stdout...), res.Stderr...)
 			if rl := worker.DetectRateLimit(w.Worker, all, time.Now()); rl != nil {

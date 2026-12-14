@@ -11,8 +11,13 @@ type Claude struct{}
 
 func (Claude) Name() string { return "claude" }
 
-// Agents never touch git or GitHub; the pipeline does.
-const claudeDenied = "Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git reset:*),Bash(git rebase:*),Bash(gh:*)"
+// Defence in depth alongside the sandbox; the pipeline owns git and GitHub.
+const claudeDenied = "Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git reset:*),Bash(git rebase:*),Bash(gh:*),Bash(security:*),Read(~/.config/gh/**)"
+
+// Sandboxed Bash: no gh credentials, no network (like codex workspace-write),
+// and no unsandboxed retries. The Keychain isn't covered; Bash(security:*) is denied above.
+const claudeSandbox = `{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,` +
+	`"credentials":{"files":[{"path":"~/.config/gh","mode":"deny"}]},"network":{"strictAllowlist":true}}}`
 
 func (Claude) Command(req Request, _ string) []string {
 	argv := []string{"claude", "-p", "--output-format", "json"}
@@ -21,10 +26,16 @@ func (Claude) Command(req Request, _ string) []string {
 	}
 	if req.Write {
 		argv = append(argv, "--permission-mode", "acceptEdits",
+			"--settings", claudeSandbox,
 			"--allowedTools", "Read,Grep,Glob,LS,Edit,MultiEdit,Write,Bash",
 			"--disallowedTools", claudeDenied)
 	} else {
-		argv = append(argv, "--allowedTools", "Read,Grep,Glob,LS,Bash(git diff:*),Bash(git log:*),Bash(git show:*)",
+		allowed := "Read,Grep,Glob,LS,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+		if req.Run {
+			allowed = "Read,Grep,Glob,LS,Bash"
+			argv = append(argv, "--settings", claudeSandbox)
+		}
+		argv = append(argv, "--allowedTools", allowed,
 			"--disallowedTools", "Edit,MultiEdit,Write,NotebookEdit,"+claudeDenied)
 	}
 	return append(argv, req.Args...)

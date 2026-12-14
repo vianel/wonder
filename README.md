@@ -65,8 +65,17 @@ batch you've already judged before it goes on the line.
 ```
 
 **The one rule of the factory floor:** workers only edit files and hand back
-JSON. wonder itself does every commit, push, PR, comment and merge, so a
-confused worker can't push, merge or delete anything.
+JSON. wonder itself does every commit, push, PR, comment and merge. Workers
+start without general GitHub token variables. Claude's write commands
+are sandboxed; Codex uses its workspace sandbox. Copilot keeps its own login.
+See the [worker contract](docs/contract.md#isolation) for the factory walls
+and their limits.
+
+Each Quality Control taster gets a fresh worktree at the PR head and may run
+quick checks there (CI owns the test suite; the sandbox often blocks builds). Claude and Copilot's file-edit tools stay off;
+Codex gets a workspace-write sandbox in its worktree. wonder sweeps up each
+taster's worktree even if the tasting fails.
+Copilot can run commands too, but its existing ban on all git commands stays put.
 
 ---
 
@@ -280,8 +289,22 @@ $ wonder resume 13 14   # carry on after the limit resets / you unblocked it
 $ wonder resume 15      # answer the questions you skipped
 ```
 
-A **blocked** worker asked a question. wonder never answers it for you: it
-shows you the question and waits.
+A **blocked** worker asked a question, or the run spent its budget. wonder
+shows you the note and waits.
+
+### Leave it running
+
+Label issues `wonder`, then leave the factory humming:
+
+```sh
+wonder watch --label wonder --interval 5m
+```
+
+It checks immediately, then every five minutes, and only picks up open issues
+without a saved run. Workers share `max_panes` across every batch. Questions
+wait for `wonder resume`; the golden ticket rings for `wonder gate` (unless
+`router.allow_auto` lets a PR through). No cards open while you're away. Ctrl+C saves the work;
+watch never restarts a saved batch. Go get a chocolate. 🍫
 
 ---
 
@@ -311,7 +334,8 @@ babysit: 0.4 CI fixes per run on average, max 2
 ```
 
 Got a new review recipe? Taste-test it against every past batch. wonder checks
-out each PR at the exact commit the reviewers saw, runs the current and the new
+out each PR at the exact commit the reviewers saw, gives every taster and repeat
+its own throwaway worktree just like live review, runs the current and the new
 prompt 3 times each, and scores them. A judge model reads your gate notes to
 decide whether a reviewer missed what you caught:
 
@@ -369,6 +393,11 @@ cached_input = 0.125
 output = 10.0
 ```
 
+Put a lid on the chocolate pot with `[factory] max_cost_usd = 2.0`. The default
+is `0` (no cap); unpriced tokens don't count. Runs that exceed it stop as
+`blocked`, after the current calls finish. `wonder resume <issue>` adds another
+cap's worth to that run's saved allowance. See [Cost](docs/config.md#cost).
+
 ---
 
 ## 🧰 All the levers
@@ -378,6 +407,8 @@ output = 10.0
 | `wonder doctor` | checks git, gh, claude/codex/copilot, herdr, CI and config (`--fix` offers to install what's missing) |
 | `wonder init` | writes `wonder.toml` and prompts, updates `.gitignore` (`--commit-verdicts` keeps the log in git) |
 | `wonder run <issue>...` | runs issues through the factory (`--yes` takes the suggested answers to the spec's questions) |
+| `wonder watch` | picks up new open issues labelled `wonder` (`--label wonder`, `--interval 5m`); questions and gates wait for you |
+| `wonder review <pr> [--comment]` | sends any open PR (number or URL) to Quality Control |
 | `wonder pick` | choose open issues from a list |
 | `wonder gate [issue]` | answer runs waiting for you |
 | `wonder resume <issue>...` | continue after a stop, a usage limit or a block |
@@ -386,6 +417,12 @@ output = 10.0
 | `wonder replay` | test a candidate review prompt or router rules on history |
 | `wonder promote` | switch to a candidate prompt that passed replay |
 | `wonder harvest` | record merges and reverts from GitHub |
+
+Already cooked a batch yourself? `wonder review 42` lets every configured taster
+review an open PR, using its title and body as the recipe. It prints verdicts,
+numbered findings and cost, then sweeps up its temporary worktree. Add `--comment`
+to post one summary on the PR; otherwise GitHub stays untouched. No golden-ticket
+decision or run history is recorded.
 
 ## 📜 The recipe book
 
