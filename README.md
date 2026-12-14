@@ -280,8 +280,8 @@ $ wonder resume 13 14   # carry on after the limit resets / you unblocked it
 $ wonder resume 15      # answer the questions you skipped
 ```
 
-A **blocked** worker asked a question. wonder never answers it for you: it
-shows you the question and waits.
+A **blocked** worker asked a question, or the run spent its budget. wonder
+shows you the note and waits.
 
 ---
 
@@ -368,6 +368,11 @@ input = 1.25
 cached_input = 0.125
 output = 10.0
 ```
+
+Put a lid on the chocolate pot with `[factory] max_cost_usd = 2.0`. The default
+is `0` (no cap); unpriced tokens don't count. Runs that exceed it stop as
+`blocked`, after the current calls finish. `wonder resume <issue>` adds another
+cap's worth to that run's saved allowance. See [Cost](docs/config.md#cost).
 
 ---
 

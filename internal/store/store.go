@@ -178,6 +178,8 @@ type Run struct {
 	Prompts      map[string]string `json:"prompts"`
 	// Usage per station key ("spec", "build", "fix", "review.codex", …).
 	Usage map[string]Usage `json:"usage,omitempty"`
+	// CostAllowanceUSD is the cumulative budget, including explicit resumes.
+	CostAllowanceUSD float64 `json:"cost_allowance_usd,omitempty"`
 
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`

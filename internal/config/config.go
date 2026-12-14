@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,8 +39,9 @@ func (p Price) Cost(input, cached, output int64) float64 {
 }
 
 type Factory struct {
-	MaxPanes   int    `toml:"max_panes"`
-	BaseBranch string `toml:"base_branch"`
+	MaxPanes   int     `toml:"max_panes"`
+	BaseBranch string  `toml:"base_branch"`
+	MaxCostUSD float64 `toml:"max_cost_usd"`
 }
 
 type Router struct {
@@ -136,6 +138,9 @@ func (c *Config) Validate() error {
 	var errs []string
 	if c.Factory.MaxPanes < 1 {
 		errs = append(errs, "factory.max_panes must be >= 1")
+	}
+	if !(c.Factory.MaxCostUSD >= 0) || math.IsInf(c.Factory.MaxCostUSD, 1) {
+		errs = append(errs, "factory.max_cost_usd must be >= 0 and finite")
 	}
 	if c.Factory.BaseBranch == "" {
 		errs = append(errs, "factory.base_branch is empty")

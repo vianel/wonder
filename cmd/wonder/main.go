@@ -134,7 +134,7 @@ func drive(a *app, nums []int, askGate, yes bool) error {
 			fmt.Printf("#%d is already done (PR %s)\n", n, r.PRURL)
 			continue
 		}
-		pipeline.Wake(r)
+		pipeline.Wake(r, 0)
 		runs = append(runs, r)
 	}
 	ctx, stop := signalCtx()
@@ -206,8 +206,16 @@ func resumeCmd() *cobra.Command {
 				return err
 			}
 			for _, n := range nums {
-				if _, err := a.store.Load(n); errors.Is(err, fs.ErrNotExist) {
+				r, err := a.store.Load(n)
+				if errors.Is(err, fs.ErrNotExist) {
 					return fmt.Errorf("no saved run for #%d; start it with `wonder run %d`", n, n)
+				}
+				if err != nil {
+					return err
+				}
+				pipeline.Wake(r, a.cfg.Factory.MaxCostUSD)
+				if err := a.store.Save(r); err != nil {
+					return err
 				}
 			}
 			return drive(a, nums, true, yes)
